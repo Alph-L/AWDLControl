@@ -53,6 +53,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 @property (strong) NSButton *showIconCheckbox;
 @property (strong) NSButton *startAtLoginCheckbox;
 @property (strong) NSButton *notificationsCheckbox;
+@property BOOL awaitingNotificationSettings;
 @property (strong) NSStatusItem *statusItem;
 
 @property (strong) IBOutlet NSButton *registerButton;
@@ -267,7 +268,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 - (void)refreshNotifications {
     NSButton *button = self.notificationsCheckbox;
     if (!button.enabled) return;
-    if (![[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications]) {
+    if (!self.awaitingNotificationSettings && ![[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications]) {
         button.state = NSControlStateValueOff;
         return;
     }
@@ -275,36 +276,68 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     button.enabled = NO;
     [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            button.state = settings.authorizationStatus == UNAuthorizationStatusAuthorized
-                ? NSControlStateValueOn : NSControlStateValueOff;
+            BOOL authorized = settings.authorizationStatus == UNAuthorizationStatusAuthorized;
+            if (self.awaitingNotificationSettings) {
+                self.awaitingNotificationSettings = NO;
+                [[NSUserDefaults standardUserDefaults] setBool:authorized forKey:DefaultsSendNotifications];
+            }
+            button.state = authorized ? NSControlStateValueOn : NSControlStateValueOff;
             button.enabled = YES;
         });
     }];
 }
 
+- (void)finishNotificationRequest:(BOOL)granted error:(NSError *)error {
+    [[NSUserDefaults standardUserDefaults] setBool:granted forKey:DefaultsSendNotifications];
+    self.notificationsCheckbox.state = granted ? NSControlStateValueOn : NSControlStateValueOff;
+    self.notificationsCheckbox.enabled = YES;
+    if (granted) return;
+
+    if (error && !([error.domain isEqualToString:UNErrorDomain] && error.code == UNErrorCodeNotificationsNotAllowed)) {
+        [NSApp presentError:error];
+        return;
+    }
+
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"Notifications are turned off for AWDL Control";
+    alert.informativeText = @"In System Settings → Notifications → AWDL Control, turn on Allow Notifications, then return to AWDL Control.";
+    [alert addButtonWithTitle:@"Open System Settings"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.settingsWindow completionHandler:^(NSModalResponse result) {
+        if (result != NSAlertFirstButtonReturn) return;
+        NSString *pane = @"x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+        NSString *url = [pane stringByAppendingFormat:@"?id=%@", NSBundle.mainBundle.bundleIdentifier];
+        NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+        self.awaitingNotificationSettings = [workspace openURL:[NSURL URLWithString:url]]
+            || [workspace openURL:[NSURL URLWithString:pane]];
+    }];
+}
+
 - (void)toggleNotifications:(NSButton *)sender {
+    self.awaitingNotificationSettings = NO;
     if (sender.state == NSControlStateValueOff) {
         [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsSendNotifications];
         return;
     }
 
     sender.enabled = NO;
-    [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-        completionHandler:^(BOOL granted, NSError * _Nullable error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[NSUserDefaults standardUserDefaults] setBool:granted forKey:DefaultsSendNotifications];
-                sender.state = granted ? NSControlStateValueOn : NSControlStateValueOff;
-                sender.enabled = YES;
-                if (error) {
-                    [NSApp presentError:error];
-                } else if (!granted) {
-                    NSAlert *alert = [NSAlert new];
-                    alert.messageText = @"Notifications are turned off for AWDL Control";
-                    alert.informativeText = @"In System Settings → Notifications → AWDL Control, turn on Allow Notifications. Then select “Notify me” again.";
-                    [alert beginSheetModalForWindow:self.settingsWindow completionHandler:nil];
-                }
-            });
-        }];
+    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (settings.authorizationStatus == UNAuthorizationStatusAuthorized) {
+                [self finishNotificationRequest:YES error:nil];
+            } else if (settings.authorizationStatus == UNAuthorizationStatusDenied) {
+                [self finishNotificationRequest:NO error:nil];
+            } else {
+                [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+                    completionHandler:^(BOOL granted, NSError *error) {
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            [self finishNotificationRequest:granted error:error];
+                        });
+                    }];
+            }
+        });
+    }];
 }
 
 - (void)toggleIcon:(NSButton *)sender {
