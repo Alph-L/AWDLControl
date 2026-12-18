@@ -32,7 +32,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 
 @end
 
-@interface AppDelegate () <NSWindowDelegate, NSMenuDelegate> {
+@interface AppDelegate () <NSWindowDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate> {
     AWDLMode _awdlMode;
     BOOL _needsRegisterAtLogin;
     NSInteger _awdlEnabled;
@@ -52,6 +52,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 @property (strong) NSTextField *modeStatus;
 @property (strong) NSButton *showIconCheckbox;
 @property (strong) NSButton *startAtLoginCheckbox;
+@property (strong) NSButton *notificationsCheckbox;
 @property (strong) NSStatusItem *statusItem;
 
 @property (strong) IBOutlet NSButton *registerButton;
@@ -75,6 +76,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 @implementation AppDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)aNotification {
+    [UNUserNotificationCenter currentNotificationCenter].delegate = self;
     self.window.delegate = self;
     _awdlEnabled = -1;
     _awdlMode = [[NSUserDefaults standardUserDefaults] integerForKey:DefaultsAWDLMode];
@@ -122,6 +124,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     }
     [self updateActiveMenuItem];
     [self refreshStartAtLogin];
+    [self refreshNotifications];
     [self.settingsWindow makeKeyAndOrderFront:nil];
 }
 
@@ -194,7 +197,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     [stack addArrangedSubview:general];
     self.startAtLoginCheckbox = [NSButton checkboxWithTitle:@"Start at Login" target:self action:@selector(toggleStartAtLogin:)];
     NSButton *notifications = [NSButton checkboxWithTitle:@"Notify me when Game Mode changes AWDL" target:self action:@selector(toggleNotifications:)];
-    notifications.state = [[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications];
+    self.notificationsCheckbox = notifications;
     self.showIconCheckbox = [NSButton checkboxWithTitle:@"Show icon in menu bar" target:self action:@selector(toggleIcon:)];
     self.showIconCheckbox.state = !self.hideStatusItemWithoutTerminating;
 
@@ -223,6 +226,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 - (void)applicationDidBecomeActive:(NSNotification *)notification {
     if (self.settingsWindow.isVisible) {
         [self refreshStartAtLogin];
+        [self refreshNotifications];
     }
 }
 
@@ -254,6 +258,30 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     }
 }
 
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+}
+
+- (void)refreshNotifications {
+    NSButton *button = self.notificationsCheckbox;
+    if (!button.enabled) return;
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications]) {
+        button.state = NSControlStateValueOff;
+        return;
+    }
+
+    button.enabled = NO;
+    [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            button.state = settings.authorizationStatus == UNAuthorizationStatusAuthorized
+                ? NSControlStateValueOn : NSControlStateValueOff;
+            button.enabled = YES;
+        });
+    }];
+}
+
 - (void)toggleNotifications:(NSButton *)sender {
     if (sender.state == NSControlStateValueOff) {
         [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsSendNotifications];
@@ -267,6 +295,14 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
                 [[NSUserDefaults standardUserDefaults] setBool:granted forKey:DefaultsSendNotifications];
                 sender.state = granted ? NSControlStateValueOn : NSControlStateValueOff;
                 sender.enabled = YES;
+                if (error) {
+                    [NSApp presentError:error];
+                } else if (!granted) {
+                    NSAlert *alert = [NSAlert new];
+                    alert.messageText = @"Notifications are turned off for AWDL Control";
+                    alert.informativeText = @"In System Settings → Notifications → AWDL Control, turn on Allow Notifications. Then select “Notify me” again.";
+                    [alert beginSheetModalForWindow:self.settingsWindow completionHandler:nil];
+                }
             });
         }];
 }
@@ -384,12 +420,16 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
         UNMutableNotificationContent *noteContent = [UNMutableNotificationContent new];
         noteContent.title = @"AWDL Control";
         if (enabled == 1) {
-            noteContent.subtitle = @"AirDrop & Continuity are now available";
+            noteContent.body = @"AirDrop & Continuity are now available";
         } else {
-            noteContent.subtitle = [NSString stringWithFormat:@"AWDL is disabled while using %@. AirDrop & Continuity are unavailable.", gameApp.localizedName];
+            noteContent.body = [NSString stringWithFormat:@"AWDL is disabled while using %@. AirDrop & Continuity are unavailable.", gameApp.localizedName];
         }
         UNNotificationRequest *note = [UNNotificationRequest requestWithIdentifier:@"AWDLChange" content:noteContent trigger:nil];
-        [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:note withCompletionHandler:nil];
+        [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:note withCompletionHandler:^(NSError *error) {
+            if (error) {
+                os_log_error(LOG, "Game Mode notification failed: %{public}@", error);
+            }
+        }];
     }
 }
 
