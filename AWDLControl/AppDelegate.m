@@ -262,7 +262,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
        willPresentNotification:(UNNotification *)notification
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
-    completionHandler(UNNotificationPresentationOptionBanner);
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
 }
 
 - (void)refreshNotifications {
@@ -457,18 +457,11 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
         } else {
             noteContent.body = [NSString stringWithFormat:@"AWDL is disabled while using %@. AirDrop & Continuity are unavailable.", gameApp.localizedName];
         }
-        // Each timer should clear only its own notification during rapid game switches.
-        NSString *identifier = [@"AWDLChange-" stringByAppendingString:NSUUID.UUID.UUIDString];
-        UNNotificationRequest *note = [UNNotificationRequest requestWithIdentifier:identifier content:noteContent trigger:nil];
-        UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-        [center addNotificationRequest:note withCompletionHandler:^(NSError *error) {
+        UNNotificationRequest *note = [UNNotificationRequest requestWithIdentifier:@"AWDLChange" content:noteContent trigger:nil];
+        [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:note withCompletionHandler:^(NSError *error) {
             if (error) {
                 os_log_error(LOG, "Game Mode notification failed: %{public}@", error);
-                return;
             }
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                [UNUserNotificationCenter.currentNotificationCenter removeDeliveredNotificationsWithIdentifiers:@[identifier]];
-            });
         }];
     }
 }

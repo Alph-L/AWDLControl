@@ -55,7 +55,6 @@ AWDL Control has 3 modes:
 
 In **Settings…**, turn **Notify me when Game Mode changes AWDL** on or off.
 This works whether the menu bar icon is visible or hidden.
-AWDL Control clears each Game Mode notification from Notification Center after five seconds while the app is running.
 
 ### Hide the menu bar item but leave the app running
 
