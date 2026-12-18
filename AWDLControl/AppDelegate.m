@@ -126,7 +126,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 }
 
 - (void)createSettingsWindow {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 268)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 294)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                     backing:NSBackingStoreBuffered defer:NO];
     window.title = @"AWDL Control Settings";
@@ -140,6 +140,8 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     self.modeStatus.textColor = NSColor.secondaryLabelColor;
     self.modeStatus.lineBreakMode = NSLineBreakByTruncatingTail;
     self.startAtLoginCheckbox = [NSButton checkboxWithTitle:@"Start at Login" target:self action:@selector(toggleStartAtLogin:)];
+    NSButton *notifications = [NSButton checkboxWithTitle:@"Notify me when Game Mode changes AWDL" target:self action:@selector(toggleNotifications:)];
+    notifications.state = [[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications];
     self.showIconCheckbox = [NSButton checkboxWithTitle:@"Show icon in menu bar" target:self action:@selector(toggleIcon:)];
     self.showIconCheckbox.state = !self.hideStatusItemWithoutTerminating;
 
@@ -151,7 +153,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     NSButton *updates = [NSButton buttonWithTitle:self.updatesMenuItem.title target:self.updatesMenuItem.target action:self.updatesMenuItem.action];
     NSButton *quit = [NSButton buttonWithTitle:@"Quit AWDL Control" target:NSApp action:@selector(terminate:)];
     NSStackView *actions = [NSStackView stackViewWithViews:@[about, updates, quit]];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[self.modeControl, self.modeStatus, self.startAtLoginCheckbox, self.showIconCheckbox, hint, actions]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[self.modeControl, self.modeStatus, self.startAtLoginCheckbox, notifications, self.showIconCheckbox, hint, actions]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -208,13 +210,25 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     }
 }
 
-- (void)toggleIcon:(NSButton *)sender {
-    if (sender.state == NSControlStateValueOn) {
-        [self setIconHidden:NO];
-    } else {
-        [self hideWithoutTerminating:sender];
-        sender.state = !self.hideStatusItemWithoutTerminating;
+- (void)toggleNotifications:(NSButton *)sender {
+    if (sender.state == NSControlStateValueOff) {
+        [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsSendNotifications];
+        return;
     }
+
+    sender.enabled = NO;
+    [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+        completionHandler:^(BOOL granted, NSError * _Nullable error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSUserDefaults standardUserDefaults] setBool:granted forKey:DefaultsSendNotifications];
+                sender.state = granted ? NSControlStateValueOn : NSControlStateValueOff;
+                sender.enabled = YES;
+            });
+        }];
+}
+
+- (void)toggleIcon:(NSButton *)sender {
+    [self setIconHidden:sender.state == NSControlStateValueOff];
 }
 
 - (void)setIconHidden:(BOOL)hidden {
@@ -272,40 +286,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 }
 
 - (IBAction)hideWithoutTerminating:(id)sender {
-    NSAlert *alert = [NSAlert new];
-    alert.alertStyle = NSAlertStyleInformational;
-    NSString *appName = [[NSBundle mainBundle] infoDictionary][(__bridge NSString *)kCFBundleNameKey];
-    alert.messageText = @"Hide Menu Bar Item";
-    alert.informativeText = [NSString stringWithFormat:@"%@ will stay running in the background in its current mode. Double click %@ from the Finder to open Settings and show the icon again.", appName, appName];
-
-    NSButton *notificationsButton = nil;
-    if (_awdlMode == AWDLModeGame) {
-        notificationsButton = [NSButton checkboxWithTitle:@"Show notifications when AWDL changes" target:nil action:nil];
-        notificationsButton.state = [[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications] ? NSControlStateValueOn : NSControlStateValueOff;
-        alert.accessoryView = notificationsButton;
-    }
-
-    [alert addButtonWithTitle:@"Hide"];
-    [alert addButtonWithTitle:@"Cancel"];
-
-    [NSApp activateIgnoringOtherApps:YES];
-    if (NSAlertFirstButtonReturn == [alert runModal]) {
-        [self setIconHidden:YES];
-        if (notificationsButton) {
-            BOOL enable = notificationsButton.state == NSControlStateValueOn;
-            if (enable) {
-                [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError * _Nullable error) {
-                    if (granted) {
-                        [[NSUserDefaults standardUserDefaults] setBool:YES forKey:DefaultsSendNotifications];
-                    } else {
-                        [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsSendNotifications];
-                    }
-                }];
-            } else {
-                [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsSendNotifications];
-            }
-        }
-    }
+    [self setIconHidden:YES];
 }
 
 // MARK: Mode Set
@@ -355,7 +336,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     [self setAWDLEnabled:!(onWiFi && inGame)];
     NSInteger enabled = _awdlEnabled;
 
-    if (lastEnabled != enabled && (lastEnabled != -1 || enabled == 0) && self.hideStatusItemWithoutTerminating && [[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications]) {
+    if (lastEnabled != enabled && (lastEnabled != -1 || enabled == 0) && [[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications]) {
         UNMutableNotificationContent *noteContent = [UNMutableNotificationContent new];
         noteContent.title = @"AWDL Control";
         if (enabled == 1) {

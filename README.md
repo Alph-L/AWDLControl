@@ -42,6 +42,11 @@ AWDL Control has 3 modes:
 
 ## Pro Tips
 
+### Game Mode notifications
+
+In **Settings…**, turn **Notify me when Game Mode changes AWDL** on or off.
+This works whether the menu bar icon is visible or hidden.
+
 ### Hide the menu bar item but leave the app running
 
 By default, if you remove the AWDL Control menu bar item, either by holding the Command key
