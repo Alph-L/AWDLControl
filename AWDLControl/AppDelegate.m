@@ -51,6 +51,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 @property (strong) NSSegmentedControl *modeControl;
 @property (strong) NSTextField *modeStatus;
 @property (strong) NSButton *showIconCheckbox;
+@property (strong) NSButton *startAtLoginCheckbox;
 @property (strong) NSStatusItem *statusItem;
 
 @property (strong) IBOutlet NSButton *registerButton;
@@ -120,11 +121,12 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
         [self createSettingsWindow];
     }
     [self updateActiveMenuItem];
+    [self refreshStartAtLogin];
     [self.settingsWindow makeKeyAndOrderFront:nil];
 }
 
 - (void)createSettingsWindow {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 240)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 268)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                     backing:NSBackingStoreBuffered defer:NO];
     window.title = @"AWDL Control Settings";
@@ -137,6 +139,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     self.modeStatus = [NSTextField labelWithString:@""];
     self.modeStatus.textColor = NSColor.secondaryLabelColor;
     self.modeStatus.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.startAtLoginCheckbox = [NSButton checkboxWithTitle:@"Start at Login" target:self action:@selector(toggleStartAtLogin:)];
     self.showIconCheckbox = [NSButton checkboxWithTitle:@"Show icon in menu bar" target:self action:@selector(toggleIcon:)];
     self.showIconCheckbox.state = !self.hideStatusItemWithoutTerminating;
 
@@ -148,7 +151,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     NSButton *updates = [NSButton buttonWithTitle:self.updatesMenuItem.title target:self.updatesMenuItem.target action:self.updatesMenuItem.action];
     NSButton *quit = [NSButton buttonWithTitle:@"Quit AWDL Control" target:NSApp action:@selector(terminate:)];
     NSStackView *actions = [NSStackView stackViewWithViews:@[about, updates, quit]];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[self.modeControl, self.modeStatus, self.showIconCheckbox, hint, actions]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[self.modeControl, self.modeStatus, self.startAtLoginCheckbox, self.showIconCheckbox, hint, actions]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -169,6 +172,40 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 
 - (void)changeMode:(NSSegmentedControl *)sender {
     [self setAWDLMode:sender.selectedSegment];
+}
+
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    if (self.settingsWindow.isVisible) {
+        [self refreshStartAtLogin];
+    }
+}
+
+- (void)refreshStartAtLogin {
+    self.startAtLoginCheckbox.state = [SMAppService mainAppService].status == SMAppServiceStatusEnabled
+        ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)toggleStartAtLogin:(NSButton *)sender {
+    [self setStartAtLogin:sender.state == NSControlStateValueOn];
+}
+
+- (void)setStartAtLogin:(BOOL)enabled {
+    SMAppService *service = [SMAppService mainAppService];
+    SMAppServiceStatus status = service.status;
+    NSError *error = nil;
+    if (enabled && (status == SMAppServiceStatusNotRegistered || status == SMAppServiceStatusNotFound)) {
+        [service registerAndReturnError:&error];
+    } else if (!enabled && status != SMAppServiceStatusNotRegistered) {
+        [service unregisterAndReturnError:&error];
+    }
+
+    [self refreshStartAtLogin];
+    if (enabled && service.status == SMAppServiceStatusRequiresApproval) {
+        [SMAppService openSystemSettingsLoginItems];
+    } else if (error) {
+        os_log_error(LOG, "Login item update failed: %{public}@", error);
+        [NSApp presentError:error];
+    }
 }
 
 - (void)toggleIcon:(NSButton *)sender {
@@ -200,6 +237,8 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 // MARK: IBActions
 
 - (IBAction)registerHelper:(id)sender {
+    // updateHelperStatus can finish setup synchronously.
+    _needsRegisterAtLogin = self.openAtLoginCheckbox.state == NSControlStateValueOn;
     if (self.helperService.status == SMAppServiceStatusNotRegistered
         || self.helperService.status == SMAppServiceStatusNotFound) {
         NSError *err = nil;
@@ -213,8 +252,6 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     } else if (self.helperService.status == SMAppServiceStatusRequiresApproval) {
         [SMAppService openSystemSettingsLoginItems];
     }
-
-    _needsRegisterAtLogin = _openAtLoginCheckbox.state == NSControlStateValueOn;
 }
 
 - (IBAction)goAuto:(id)sender {
@@ -453,8 +490,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 
         if (_needsRegisterAtLogin) {
             _needsRegisterAtLogin = NO;
-            SMAppService *loginService = [SMAppService mainAppService];
-            [loginService registerAndReturnError:NULL];
+            [self setStartAtLogin:YES];
         }
     } else if (!self.helperStatusTimer) {
         // Set up a timer to poll the status on a regular interval until the helper is enabled.

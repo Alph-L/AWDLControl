@@ -19,7 +19,7 @@ macOS 13.0 or higher.
 1. Drag AWDLControl.app to your Mac's Applications folder.
 2. Launch AWDLControl.app and click on the "Register Helper" button to install.
     * macOS will prompt you for Admin authorization to install the helper.
-3. (Optional) Configure AWDL Control to start at login time so it will always be running.
+3. To launch AWDL Control automatically when you sign in, choose **Settings…** from the menu bar and enable **Start at Login**.
 
 ## How to Use
 
