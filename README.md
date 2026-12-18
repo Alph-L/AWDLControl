@@ -6,6 +6,15 @@ AWDL can cause network lag spikes when playing online multiplayer games or when 
 
 AWDL Control is a Mac app that automatically disables AWDL when the active application is a game, and then automatically brings it back up when you quit the game or switch back to your desktop. This preserves the useful Apple ecosystem functionality that AWDL provides, while preventing network lag spikes in game when you don't need AirDrop or related features.
 
+## What’s different in this fork?
+
+This fork keeps the three modes from [James Howard’s AWDL Control](https://github.com/james-howard/AWDLControl) and adds a **Settings** window you can open from the menu bar or by reopening the app.
+
+* **Choose a mode.** See what each mode does and switch between Game Mode, AWDL On, and AWDL Off.
+* **Control the menu bar icon.** Hide the icon while keeping AWDL Control running. Reopen the app to restore the icon, change modes, or quit.
+* **Manage startup.** Turn **Start at Login** on or off at any time.
+* **Choose when to get notified.** Game Mode notifications now work whether the menu bar icon is visible or hidden. If macOS blocks notifications, the app explains how to allow them.
+
 ## System Requirements
 
 macOS 13.0 or higher.
