@@ -46,6 +46,11 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 @property (strong) IBOutlet NSMenuItem *downMenuItem;
 @property (strong) IBOutlet NSMenuItem *upMenuItem;
 @property (strong) IBOutlet NSMenuItem *hideMenuItem;
+@property (strong) IBOutlet NSMenuItem *updatesMenuItem;
+@property (strong) NSWindow *settingsWindow;
+@property (strong) NSSegmentedControl *modeControl;
+@property (strong) NSTextField *modeStatus;
+@property (strong) NSButton *showIconCheckbox;
 @property (strong) NSStatusItem *statusItem;
 
 @property (strong) IBOutlet NSButton *registerButton;
@@ -99,11 +104,93 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)hasVisibleWindows {
-    self.hideStatusItemWithoutTerminating = NO;
-    [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsHideWithoutTerminating];
-    self.statusItem.visible = YES;
-    self.statusItem.behavior = NSStatusItemBehaviorTerminationOnRemoval;
+    [self showSettings:sender];
     return NO;
+}
+
+- (IBAction)showSettings:(id)sender {
+    [NSApp activateIgnoringOtherApps:YES];
+    if (self.helperService.status != SMAppServiceStatusEnabled) {
+        [self updateHelperStatusUI];
+        [self.window makeKeyAndOrderFront:nil];
+        return;
+    }
+
+    if (!self.settingsWindow) {
+        [self createSettingsWindow];
+    }
+    [self updateActiveMenuItem];
+    [self.settingsWindow makeKeyAndOrderFront:nil];
+}
+
+- (void)createSettingsWindow {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 240)
+                                                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                    backing:NSBackingStoreBuffered defer:NO];
+    window.title = @"AWDL Control Settings";
+    window.releasedWhenClosed = NO;
+    window.restorable = NO;
+    self.settingsWindow = window;
+
+    self.modeControl = [NSSegmentedControl segmentedControlWithLabels:@[self.gameModeMenuItem.title, self.upMenuItem.title, self.downMenuItem.title]
+                                                       trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeMode:)];
+    self.modeStatus = [NSTextField labelWithString:@""];
+    self.modeStatus.textColor = NSColor.secondaryLabelColor;
+    self.modeStatus.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.showIconCheckbox = [NSButton checkboxWithTitle:@"Show icon in menu bar" target:self action:@selector(toggleIcon:)];
+    self.showIconCheckbox.state = !self.hideStatusItemWithoutTerminating;
+
+    NSTextField *hint = [NSTextField wrappingLabelWithString:@"Open AWDL Control again to return to Settings when the icon is hidden."];
+    hint.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    hint.textColor = NSColor.secondaryLabelColor;
+
+    NSButton *about = [NSButton buttonWithTitle:@"About" target:self action:@selector(showAbout:)];
+    NSButton *updates = [NSButton buttonWithTitle:self.updatesMenuItem.title target:self.updatesMenuItem.target action:self.updatesMenuItem.action];
+    NSButton *quit = [NSButton buttonWithTitle:@"Quit AWDL Control" target:NSApp action:@selector(terminate:)];
+    NSStackView *actions = [NSStackView stackViewWithViews:@[about, updates, quit]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[self.modeControl, self.modeStatus, self.showIconCheckbox, hint, actions]];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 8;
+    [stack setCustomSpacing:20 afterView:hint];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [window.contentView addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:window.contentView.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:window.contentView.trailingAnchor constant:-20],
+        [stack.topAnchor constraintEqualToAnchor:window.contentView.topAnchor constant:20],
+        [stack.bottomAnchor constraintEqualToAnchor:window.contentView.bottomAnchor constant:-20],
+        [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [self.modeControl.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [self.modeStatus.widthAnchor constraintEqualToAnchor:stack.widthAnchor]
+    ]];
+    [window center];
+}
+
+- (void)changeMode:(NSSegmentedControl *)sender {
+    [self setAWDLMode:sender.selectedSegment];
+}
+
+- (void)toggleIcon:(NSButton *)sender {
+    if (sender.state == NSControlStateValueOn) {
+        [self setIconHidden:NO];
+    } else {
+        [self hideWithoutTerminating:sender];
+        sender.state = !self.hideStatusItemWithoutTerminating;
+    }
+}
+
+- (void)setIconHidden:(BOOL)hidden {
+    self.hideStatusItemWithoutTerminating = hidden;
+    [[NSUserDefaults standardUserDefaults] setBool:hidden forKey:DefaultsHideWithoutTerminating];
+    [self updateIconVisibility];
+}
+
+- (void)updateIconVisibility {
+    BOOL hidden = self.hideStatusItemWithoutTerminating;
+    self.statusItem.behavior = hidden ? NSStatusItemBehaviorRemovalAllowed : NSStatusItemBehaviorTerminationOnRemoval;
+    self.statusItem.visible = !hidden;
+    self.showIconCheckbox.state = !hidden;
 }
 
 - (void)menuWillOpen:(NSMenu *)menu {
@@ -152,7 +239,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     alert.alertStyle = NSAlertStyleInformational;
     NSString *appName = [[NSBundle mainBundle] infoDictionary][(__bridge NSString *)kCFBundleNameKey];
     alert.messageText = @"Hide Menu Bar Item";
-    alert.informativeText = [NSString stringWithFormat:@"%@ will stay running in the background in its current mode. Double click %@ from the Finder to re-show its menu bar item.", appName, appName];
+    alert.informativeText = [NSString stringWithFormat:@"%@ will stay running in the background in its current mode. Double click %@ from the Finder to open Settings and show the icon again.", appName, appName];
 
     NSButton *notificationsButton = nil;
     if (_awdlMode == AWDLModeGame) {
@@ -166,8 +253,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 
     [NSApp activateIgnoringOtherApps:YES];
     if (NSAlertFirstButtonReturn == [alert runModal]) {
-        self.hideStatusItemWithoutTerminating = YES;
-        [[NSUserDefaults standardUserDefaults] setBool:YES forKey:DefaultsHideWithoutTerminating];
+        [self setIconHidden:YES];
         if (notificationsButton) {
             BOOL enable = notificationsButton.state == NSControlStateValueOn;
             if (enable) {
@@ -182,8 +268,6 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
                 [[NSUserDefaults standardUserDefaults] setBool:NO forKey:DefaultsSendNotifications];
             }
         }
-        self.statusItem.behavior = NSStatusItemBehaviorRemovalAllowed;
-        self.statusItem.visible = NO;
     }
 }
 
@@ -318,6 +402,9 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
         _activeMenuItem.hidden = YES;
         _activeMenuSeparator.hidden = YES;
     }
+    self.modeControl.selectedSegment = _awdlMode;
+    self.modeStatus.hidden = self.activeMenuItem.hidden;
+    self.modeStatus.stringValue = self.activeMenuItem.title;
 }
 
 // MARK: Helper Registration
@@ -341,6 +428,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     if (showWindow && ![self.window isVisible]) {
         [NSApp activateIgnoringOtherApps:YES];
         [self.window makeKeyAndOrderFront:nil];
+        [self.settingsWindow orderOut:nil];
         self.statusItem = nil;
     }
 
@@ -350,7 +438,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
         _statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:28.0];
         _statusItem.button.image = statusIcon;
         _statusItem.menu = _statusMenu;
-        _statusItem.behavior = _hideStatusItemWithoutTerminating ? NSStatusItemBehaviorRemovalAllowed : NSStatusItemBehaviorTerminationOnRemoval;
+        [self updateIconVisibility];
         [self.window close];
     }
 }

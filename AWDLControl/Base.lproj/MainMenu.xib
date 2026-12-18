@@ -19,6 +19,7 @@
                 <outlet property="activeMenuSeparator" destination="kI5-Jz-GHX" id="qu8-mz-hx1"/>
                 <outlet property="downMenuItem" destination="u1Z-VK-Dhm" id="DDg-Uq-ncE"/>
                 <outlet property="gameModeMenuItem" destination="VuT-Iy-fKj" id="f5H-pL-88p"/>
+                <outlet property="updatesMenuItem" destination="9E5-Vu-jUe" id="tQ7-vA-YJ2"/>
                 <outlet property="hideMenuItem" destination="oNK-GR-1vw" id="Ris-Ed-1h3"/>
                 <outlet property="openAtLoginCheckbox" destination="fpJ-tF-pDh" id="YGJ-II-FCS"/>
                 <outlet property="registerButton" destination="iA7-by-miz" id="t3k-13-U5p"/>
@@ -769,6 +770,11 @@ In order to operate AWDL Control must register a helper.</string>
                     </connections>
                 </menuItem>
                 <menuItem isSeparatorItem="YES" id="jMc-E9-jhA"/>
+                <menuItem title="Settings…" keyEquivalent="," id="GH4-Wb-Kd2">
+                    <connections>
+                        <action selector="showSettings:" target="Voe-Tx-rLC" id="Mi3-az-Us2"/>
+                    </connections>
+                </menuItem>
                 <menuItem title="About AWDL Control" secondaryImage="info.circle" catalog="system" id="dNE-9b-www">
                     <modifierMask key="keyEquivalentModifierMask"/>
                     <connections>

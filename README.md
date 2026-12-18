@@ -49,11 +49,12 @@ and dragging it out of the menu bar or using the macOS System Settings "Menu Bar
 AWDL Control will quit. This is by design so that the software is not inadvertently left
 suppressing AWDL without any visible indication.
 
-If you're a pro and won't forget that you have it running, hold the Option key and
-click the AWDL Control menu bar item and you will see the normally hidden 
-"Hide AWDL Control" menu item. This hides AWDL Control, but leaves it running in whatever
-mode it is in. To bring it back to the menu bar, double click the AWDL Control app
-from the Finder.
+Choose **Settings…** from the menu bar and turn off **Show icon in menu bar**.
+You can also Option-click the icon and choose **Hide AWDL Control**.
+The app keeps running in the selected mode and remembers your icon preference.
+
+Open AWDL Control again while it’s running to bring up Settings, even when the icon
+is hidden. From there you can change modes, restore the icon, or quit.
 
 ## Feedback
 
