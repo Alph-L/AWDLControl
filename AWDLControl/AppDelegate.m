@@ -48,7 +48,7 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
 @property (strong) IBOutlet NSMenuItem *hideMenuItem;
 @property (strong) IBOutlet NSMenuItem *updatesMenuItem;
 @property (strong) NSWindow *settingsWindow;
-@property (strong) NSSegmentedControl *modeControl;
+@property (strong) NSArray<NSButton *> *modeButtons;
 @property (strong) NSTextField *modeStatus;
 @property (strong) NSButton *showIconCheckbox;
 @property (strong) NSButton *startAtLoginCheckbox;
@@ -125,8 +125,16 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     [self.settingsWindow makeKeyAndOrderFront:nil];
 }
 
+- (NSTextField *)settingsCaption:(NSString *)text {
+    NSTextField *label = [NSTextField wrappingLabelWithString:text];
+    label.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    label.textColor = NSColor.secondaryLabelColor;
+    label.preferredMaxLayoutWidth = 400;
+    return label;
+}
+
 - (void)createSettingsWindow {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 294)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 480, 480)
                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                     backing:NSBackingStoreBuffered defer:NO];
     window.title = @"AWDL Control Settings";
@@ -134,46 +142,82 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
     window.restorable = NO;
     self.settingsWindow = window;
 
-    self.modeControl = [NSSegmentedControl segmentedControlWithLabels:@[self.gameModeMenuItem.title, self.upMenuItem.title, self.downMenuItem.title]
-                                                       trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeMode:)];
+    NSStackView *stack = [NSStackView new];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 10;
+    stack.edgeInsets = NSEdgeInsetsMake(20, 24, 20, 24);
+    window.contentView = stack;
+
+    NSTextField *heading = [NSTextField labelWithString:@"AWDL mode"];
+    heading.font = [NSFont boldSystemFontOfSize:15];
     self.modeStatus = [NSTextField labelWithString:@""];
     self.modeStatus.textColor = NSColor.secondaryLabelColor;
     self.modeStatus.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.modeStatus.alignment = NSTextAlignmentRight;
+    [heading setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSStackView *header = [NSStackView stackViewWithViews:@[heading, [NSView new], self.modeStatus]];
+    header.alignment = NSLayoutAttributeFirstBaseline;
+    [stack addArrangedSubview:header];
+    [header.widthAnchor constraintEqualToConstant:432].active = YES;
+    [stack setCustomSpacing:14 afterView:header];
+
+    NSArray *titles = @[self.gameModeMenuItem.title, self.upMenuItem.title, self.downMenuItem.title];
+    NSArray *descriptions = @[
+        @"Turns AWDL off to reduce lag when a recognized game is active on Wi-Fi. Turns it back on when you switch apps or quit the game.",
+        @"Keeps AWDL on, even while you play. Choose this for AirDrop and Continuity to work as usual.",
+        @"Keeps AWDL off in every app. This can reduce Wi-Fi lag, but AirDrop and some Continuity features won’t work."
+    ];
+    NSMutableArray *buttons = [NSMutableArray array];
+    for (NSInteger mode = 0; mode < titles.count; mode++) {
+        NSButton *button = [NSButton radioButtonWithTitle:titles[mode] target:self action:@selector(changeMode:)];
+        button.tag = mode;
+        button.accessibilityHelp = descriptions[mode];
+        [buttons addObject:button];
+        [stack addArrangedSubview:button];
+        [stack setCustomSpacing:3 afterView:button];
+        NSTextField *caption = [self settingsCaption:descriptions[mode]];
+        NSStackView *detail = [NSStackView stackViewWithViews:@[caption]];
+        detail.edgeInsets = NSEdgeInsetsMake(0, 20, 0, 0);
+        [stack addArrangedSubview:detail];
+        [stack setCustomSpacing:14 afterView:detail];
+    }
+    self.modeButtons = buttons;
+
+    NSBox *divider = [NSBox new];
+    divider.boxType = NSBoxSeparator;
+    [stack addArrangedSubview:divider];
+    [divider.widthAnchor constraintEqualToAnchor:header.widthAnchor].active = YES;
+    [stack setCustomSpacing:16 afterView:divider];
+    NSTextField *general = [NSTextField labelWithString:@"General"];
+    general.font = heading.font;
+    [stack addArrangedSubview:general];
     self.startAtLoginCheckbox = [NSButton checkboxWithTitle:@"Start at Login" target:self action:@selector(toggleStartAtLogin:)];
     NSButton *notifications = [NSButton checkboxWithTitle:@"Notify me when Game Mode changes AWDL" target:self action:@selector(toggleNotifications:)];
     notifications.state = [[NSUserDefaults standardUserDefaults] boolForKey:DefaultsSendNotifications];
     self.showIconCheckbox = [NSButton checkboxWithTitle:@"Show icon in menu bar" target:self action:@selector(toggleIcon:)];
     self.showIconCheckbox.state = !self.hideStatusItemWithoutTerminating;
 
-    NSTextField *hint = [NSTextField wrappingLabelWithString:@"Open AWDL Control again to return to Settings when the icon is hidden."];
-    hint.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    hint.textColor = NSColor.secondaryLabelColor;
+    [stack addArrangedSubview:self.startAtLoginCheckbox];
+    [stack addArrangedSubview:notifications];
+    [stack addArrangedSubview:self.showIconCheckbox];
+    [stack setCustomSpacing:3 afterView:self.showIconCheckbox];
+    NSTextField *hint = [self settingsCaption:@"If you hide the icon, reopen AWDL Control to return to Settings."];
+    [stack addArrangedSubview:hint];
+    [stack setCustomSpacing:20 afterView:hint];
 
     NSButton *about = [NSButton buttonWithTitle:@"About" target:self action:@selector(showAbout:)];
     NSButton *updates = [NSButton buttonWithTitle:self.updatesMenuItem.title target:self.updatesMenuItem.target action:self.updatesMenuItem.action];
     NSButton *quit = [NSButton buttonWithTitle:@"Quit AWDL Control" target:NSApp action:@selector(terminate:)];
-    NSStackView *actions = [NSStackView stackViewWithViews:@[about, updates, quit]];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[self.modeControl, self.modeStatus, self.startAtLoginCheckbox, notifications, self.showIconCheckbox, hint, actions]];
-    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    stack.alignment = NSLayoutAttributeLeading;
-    stack.spacing = 8;
-    [stack setCustomSpacing:20 afterView:hint];
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [window.contentView addSubview:stack];
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:window.contentView.leadingAnchor constant:20],
-        [stack.trailingAnchor constraintEqualToAnchor:window.contentView.trailingAnchor constant:-20],
-        [stack.topAnchor constraintEqualToAnchor:window.contentView.topAnchor constant:20],
-        [stack.bottomAnchor constraintEqualToAnchor:window.contentView.bottomAnchor constant:-20],
-        [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
-        [self.modeControl.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
-        [self.modeStatus.widthAnchor constraintEqualToAnchor:stack.widthAnchor]
-    ]];
+    NSStackView *actions = [NSStackView stackViewWithViews:@[about, updates, [NSView new], quit]];
+    [stack addArrangedSubview:actions];
+    [actions.widthAnchor constraintEqualToAnchor:header.widthAnchor].active = YES;
+    [window setContentSize:NSMakeSize(NSWidth(window.contentView.bounds), stack.fittingSize.height)];
     [window center];
 }
 
-- (void)changeMode:(NSSegmentedControl *)sender {
-    [self setAWDLMode:sender.selectedSegment];
+- (void)changeMode:(NSButton *)sender {
+    [self setAWDLMode:sender.tag];
 }
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification {
@@ -420,9 +464,10 @@ NSString *const DefaultsSendNotifications = @"SendNotifications";
         _activeMenuItem.hidden = YES;
         _activeMenuSeparator.hidden = YES;
     }
-    self.modeControl.selectedSegment = _awdlMode;
-    self.modeStatus.hidden = self.activeMenuItem.hidden;
-    self.modeStatus.stringValue = self.activeMenuItem.title;
+    for (NSButton *button in self.modeButtons) {
+        button.state = button.tag == _awdlMode ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    self.modeStatus.stringValue = self.activeMenuItem.hidden ? @"" : self.activeMenuItem.title;
 }
 
 // MARK: Helper Registration
